@@ -827,3 +827,5 @@ body.pro .footer{background:#F8FAFE}
 body.pro .bento{max-width:980px;margin-left:auto;margin-right:auto}
 body.pro .bento>p,body.pro .bento>ul{max-width:none}
 body.pro .bento>p:not(.eyebrow):not(.micro){line-height:1.8}
+body.pro .answer{max-width:720px;margin:26px auto 30px;padding:18px 22px;text-align:left;font-size:16.5px;line-height:1.7;color:#E4EAF6;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-left:3px solid var(--gold);border-radius:14px}
+body.pro .answer strong{color:#E8D7A8;letter-spacing:.02em}
