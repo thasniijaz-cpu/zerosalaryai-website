@@ -14,7 +14,10 @@
     '  <button type="button" class="noor-close" aria-label="Close chat">✕</button></header>' +
     '  <div class="noor-msgs" id="noor-msgs"></div>' +
     '  <div class="noor-chips" id="noor-chips"></div>' +
-    '  <div class="noor-row"><button type="button" class="noor-mic" id="noor-mic" aria-label="Speak">🎤</button>' +
+    '  <div class="noor-talkrow"><button type="button" class="noor-talk" id="noor-talk">🎙 Talk to Noor</button>' +
+    '  <span class="noor-vstate" id="noor-vstate"></span></div>' +
+    '  <div class="noor-row"><button type="button" class="noor-lang" id="noor-lang">EN</button>' +
+    '  <button type="button" class="noor-mic" id="noor-mic" aria-label="Speak">🎤</button>' +
     '  <input id="noor-input" type="text" placeholder="Ask in simple words..." autocomplete="off" maxlength="500">' +
     '  <button type="button" class="noor-send" id="noor-send">Send</button></div>' +
     '  <p class="noor-note">AI assistant · <a href="https://wa.me/971526285023?text=AUDIT" target="_blank" rel="noopener">WhatsApp AUDIT</a></p>' +
@@ -140,6 +143,147 @@
   root.querySelector(".noor-close").addEventListener("click", function () { panel.hidden = true; });
   root.querySelector("#noor-send").addEventListener("click", function () { send(); });
   input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); send(); } });
+
+  // ---- Talk to Noor: live voice turn (mic -> Whisper -> Noor -> spoken reply).
+  // Half-duplex with barge-in: speaking while Noor talks stops her. Fallback = chat.
+  var VOICE_ENDPOINT = ENDPOINT.replace(/\/chat$/, "/voice-turn");
+  var vStream = null, vRecorder = null, vChunks = [], vCtx = null, vAnalyser = null, vRaf = 0;
+  var vSpeaking = false, vListening = false, vStopped = true, vSpeechStart = 0, vLastLoud = 0, vHeard = false, vBusy = false;
+  var talkBtn = root.querySelector("#noor-talk"), vState = root.querySelector("#noor-vstate");
+  function setVState(t) { if (vState) vState.textContent = t || ""; }
+  function pickVoice(lang) {
+    var vs = ("speechSynthesis" in window) ? speechSynthesis.getVoices() : [];
+    if (lang === "ar") return vs.find(function (v) { return /^ar/i.test(v.lang); }) || null;
+    return vs.find(function (v) { return /en[-_]IN/i.test(v.lang) && /female|heera|priya|neerja/i.test(v.name); }) ||
+           vs.find(function (v) { return /en[-_]IN/i.test(v.lang); }) ||
+           vs.find(function (v) { return /^en/i.test(v.lang); }) || null;
+  }
+  function speakReply(text, lang, audioKey) {
+    return new Promise(function (resolve) {
+      var clean = String(text).replace(/https?:\/\/\S+/g, "the WhatsApp button below").replace(/\s+/g, " ").trim().slice(0, 500);
+      if (!clean) { resolve(); return; }
+      try { if (currentAudio) { currentAudio.pause(); currentAudio = null; } speechSynthesis.cancel(); } catch (e) {}
+      vSpeaking = true; setVState("Noor is speaking… talk to interrupt");
+      var done = function () { vSpeaking = false; resolve(); };
+      var browser = function () {
+        if (!("speechSynthesis" in window)) { done(); return; }
+        var u = new SpeechSynthesisUtterance(clean);
+        var v = pickVoice(lang); if (v) u.voice = v;
+        u.lang = lang === "ar" ? "ar-SA" : "en-IN"; u.rate = 1;
+        u.onend = u.onerror = done;
+        speechSynthesis.speak(u);
+      };
+      if (lang === "ar") { browser(); return; }
+      if (audioKey && /^[a-z0-9-]+$/.test(audioKey)) {
+        currentAudio = new Audio("/noor-audio/" + audioKey + ".mp3");
+        currentAudio.onended = done; currentAudio.onerror = function () { speakTtsVoice(clean, done, browser); };
+        currentAudio.play().catch(function () { speakTtsVoice(clean, done, browser); });
+        return;
+      }
+      speakTtsVoice(clean, done, browser);
+    });
+  }
+  function speakTtsVoice(clean, done, browser) {
+    // Aura natural voice; failure -> browser Indian voice. Never silence.
+    fetch(TTS_ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: clean.slice(0, 300) }) })
+      .then(function (r) { if (!r.ok) throw new Error("tts"); return r.blob(); })
+      .then(function (blob) {
+        if (!blob || blob.size < 100) throw new Error("empty");
+        currentAudio = new Audio(URL.createObjectURL(blob));
+        currentAudio.onended = done; currentAudio.onerror = browser;
+        return currentAudio.play();
+      })
+      .catch(browser);
+  }
+  function bargeIn() {
+    if (!vSpeaking) return;
+    try { speechSynthesis.cancel(); if (currentAudio) { currentAudio.pause(); currentAudio = null; } } catch (e) {}
+    vSpeaking = false; setVState("Listening…");
+  }
+  function sendVoiceTurn(blob) {
+    if (vBusy) return; vBusy = true; setVState("Noor is thinking…");
+    blob.arrayBuffer().then(function (ab) {
+      var buf = new Uint8Array(ab), b64 = "";
+      for (var i = 0; i < buf.length; i += 32768) b64 += btoa(String.fromCharCode.apply(null, buf.subarray(i, i + 32768)));
+      return fetch(VOICE_ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ audio_b64: b64, mime: blob.type, stage: stage, booking_name: bookingName }) });
+    }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+    .then(function (res) {
+      var d = res.d || {};
+      if (!res.ok || d.fallback_chat || !d.reply) throw new Error(d.error || "voice busy");
+      if (d.transcript) { addMsg(d.transcript, "user"); history.push({ role: "user", content: d.transcript }); }
+      if (d.booking_name) bookingName = d.booking_name;
+      stage = d.stage || stage; setAgent(d.agent);
+      addMsg(d.reply, "bot", d.agent, d.audio_key || null); history.push({ role: "assistant", content: d.reply });
+      vBusy = false;
+      if (!vStopped) return speakReply(d.speak_text || d.reply, d.lang || "en", d.audio_key || null)
+        .then(function () { if (!vStopped) { setVState("Listening…"); startVoiceListening(); } });
+    }).catch(function () {
+      vBusy = false; setVState("");
+      addMsg("Voice is busy just now — please type here, or message us on WhatsApp: https://wa.me/971526285023?text=AUDIT", "bot", "faq");
+      stopVoice();
+    });
+  }
+  function startVoiceListening() {
+    if (vStopped || vListening || !vStream) return;
+    vChunks = []; vHeard = false; vSpeechStart = 0; vLastLoud = performance.now();
+    var opts = (window.MediaRecorder && MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) ? { mimeType: "audio/webm;codecs=opus" } : undefined;
+    vRecorder = new MediaRecorder(vStream, opts);
+    vRecorder.ondataavailable = function (e) { if (e.data.size) vChunks.push(e.data); };
+    vRecorder.onstop = function () {
+      vListening = false;
+      if (vStopped) return;
+      if (vHeard && vChunks.length) sendVoiceTurn(new Blob(vChunks, { type: vRecorder.mimeType }));
+      else startVoiceListening();
+    };
+    vRecorder.start(250); vListening = true; setVState("Listening… speak now");
+  }
+  function vadLoop() {
+    if (vStopped || !vAnalyser) return;
+    var data = new Uint8Array(vAnalyser.fftSize); vAnalyser.getByteTimeDomainData(data);
+    var sum = 0; for (var i = 0; i < data.length; i++) sum += (data[i] - 128) * (data[i] - 128);
+    var rms = Math.sqrt(sum / data.length), now = performance.now();
+    if (rms > 12) {
+      if (vSpeaking) { bargeIn(); if (!vListening) startVoiceListening(); }
+      if (!vHeard) { vHeard = true; vSpeechStart = now; }
+      vLastLoud = now;
+    }
+    if (vListening && vHeard && now - vLastLoud > 900 && now - vSpeechStart > 400) { try { vRecorder.stop(); } catch (e) {} }
+    if (vListening && vHeard && now - vSpeechStart > 30000) { try { vRecorder.stop(); } catch (e) {} }
+    vRaf = requestAnimationFrame(vadLoop);
+  }
+  function stopVoice() {
+    vStopped = true; cancelAnimationFrame(vRaf); bargeIn(); vSpeaking = false;
+    try { if (vRecorder && vRecorder.state !== "inactive") vRecorder.stop(); } catch (e) {}
+    if (vStream) vStream.getTracks().forEach(function (t) { t.stop(); });
+    if (vCtx) { try { vCtx.close(); } catch (e) {} }
+    vStream = null; vCtx = null; vAnalyser = null; vListening = false;
+    talkBtn.textContent = "🎙 Talk to Noor"; setVState("");
+  }
+  talkBtn.addEventListener("click", function () {
+    if (!vStopped) { stopVoice(); addMsg("Voice stopped. You can type here anytime.", "bot", "faq"); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+      addMsg("Voice talk is not supported in this browser. Please type here, or message us on WhatsApp: https://wa.me/971526285023?text=AUDIT", "bot", "faq"); return;
+    }
+    vStopped = false; talkBtn.textContent = "⏹ Stop voice"; setVState("Starting mic…");
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+      .then(function (stream) {
+        vStream = stream;
+        vCtx = new (window.AudioContext || window.webkitAudioContext)();
+        vAnalyser = vCtx.createAnalyser(); vAnalyser.fftSize = 2048;
+        vCtx.createMediaStreamSource(stream).connect(vAnalyser);
+        if ("speechSynthesis" in window) speechSynthesis.getVoices();
+        addMsg("Assalamu alaikum, I am Noor. Speak now — ask me about your business, in English or Arabic.", "bot", "faq", "greeting");
+        speakReply("Assalamu alaikum, I am Noor. Speak now. Ask me about your business, in English or Arabic.", "en", "greeting")
+          .then(function () { if (!vStopped) startVoiceListening(); });
+        vadLoop();
+      })
+      .catch(function () {
+        vStopped = true; talkBtn.textContent = "🎙 Talk to Noor"; setVState("");
+        addMsg("Mic is blocked here. Please allow microphone access, or type your question instead.", "bot", "faq");
+      });
+  });
+  root.querySelector(".noor-close").addEventListener("click", stopVoice);
 
   // Mic: free browser speech recognition where supported, clear fallback otherwise.
   root.querySelector("#noor-lang").addEventListener("click", function () {

@@ -24,3 +24,6 @@
 .noor-note a{color:#3ddc84}
 @media (max-width:480px){.noor-root{right:12px;bottom:12px}.noor-panel{width:calc(100vw - 24px)}}
 .noor-lang{flex:0 0 auto;border:1px solid #d9c98a;background:#fff8e6;border-radius:999px;padding:8px 10px;font-size:12px;font-weight:700;cursor:pointer}
+.noor-talkrow{display:flex;align-items:center;gap:10px;padding:0 16px 12px}
+.noor-talk{background:#25d366;color:#000;border:0;border-radius:999px;padding:12px 18px;font-weight:800;font-size:15px;cursor:pointer}
+.noor-vstate{color:#3ddc84;font-size:13px}
