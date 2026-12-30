@@ -23,3 +23,4 @@
 .noor-note{margin:0;padding:0 16px 14px;color:#888;font-size:13px}
 .noor-note a{color:#3ddc84}
 @media (max-width:480px){.noor-root{right:12px;bottom:12px}.noor-panel{width:calc(100vw - 24px)}}
+.noor-lang{flex:0 0 auto;border:1px solid #d9c98a;background:#fff8e6;border-radius:999px;padding:8px 10px;font-size:12px;font-weight:700;cursor:pointer}
