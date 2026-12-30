@@ -28,10 +28,12 @@
     root.querySelector("#noor-name").textContent = agent === "booking" ? "Booking Agent" : "Noor";
     root.querySelector("#noor-role").textContent = agent === "booking" ? "Booking your free audit" : "FAQ Agent · Zero Salary AI";
   }
-  function speak(text) {
+  var TTS_ENDPOINT = ENDPOINT.replace(/\/chat$/, "/tts");
+  var currentAudio = null;
+  function browserSpeak(text) {
     try {
       if (!("speechSynthesis" in window)) return;
-      var u = new SpeechSynthesisUtterance(text.replace(/https?:\/\/\S+/g, "the WhatsApp link below"));
+      var u = new SpeechSynthesisUtterance(text);
       var voices = speechSynthesis.getVoices();
       var v = voices.find(function (x) { return /en[-_]IN/i.test(x.lang); }) ||
               voices.find(function (x) { return /female|zira|aria|jenny/i.test(x.name); }) ||
@@ -39,6 +41,21 @@
       if (v) u.voice = v;
       u.rate = 1; speechSynthesis.cancel(); speechSynthesis.speak(u);
     } catch (e) { /* voice is optional, text always shows */ }
+  }
+  function speak(text) {
+    var clean = String(text).replace(/https?:\/\/\S+/g, "the WhatsApp link below").replace(/\s+/g, " ").trim().slice(0, 300);
+    if (!clean) return;
+    try { if (currentAudio) { currentAudio.pause(); currentAudio = null; } speechSynthesis.cancel(); } catch (e) {}
+    if (/[\u0600-\u06FF]/.test(clean)) { browserSpeak(clean); return; }
+    // Natural Aura voice first (free, no card); any failure falls back to browser en-IN voice.
+    fetch(TTS_ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: clean }) })
+      .then(function (r) { if (!r.ok) throw new Error("tts " + r.status); return r.blob(); })
+      .then(function (blob) {
+        if (!blob || blob.size < 100) throw new Error("empty audio");
+        currentAudio = new Audio(URL.createObjectURL(blob));
+        return currentAudio.play();
+      })
+      .catch(function () { browserSpeak(clean); });
   }
   function addMsg(text, who, agent) {
     var d = document.createElement("div"); d.className = "noor-msg " + who;
