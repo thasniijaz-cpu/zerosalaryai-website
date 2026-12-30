@@ -15,7 +15,7 @@
     '  <div class="noor-msgs" id="noor-msgs"></div>' +
     '  <div class="noor-chips" id="noor-chips"></div>' +
     '  <div class="noor-row"><button type="button" class="noor-mic" id="noor-mic" aria-label="Speak">🎤</button>' +
-    '  <input id="noor-input" type="text" placeholder="Type your question..." autocomplete="off" maxlength="500">' +
+    '  <input id="noor-input" type="text" placeholder="Ask in simple words..." autocomplete="off" maxlength="500">' +
     '  <button type="button" class="noor-send" id="noor-send">Send</button></div>' +
     '  <p class="noor-note">AI assistant · <a href="https://wa.me/971526285023?text=AUDIT" target="_blank" rel="noopener">WhatsApp AUDIT</a></p>' +
     "</section>";
@@ -89,7 +89,7 @@
   }
   function showChips() {
     chips.innerHTML = "";
-    ["What is a WhatsApp AI agent?", "Can it work 24/7?", "For my business?", "Book free audit", "Talk to a human"].forEach(function (c) {
+    ["Enquiries wait at night?", "Will AI say wrong things?", "I already have staff", "I am not technical", "Book free audit", "Talk to a human"].forEach(function (c) {
       var b = document.createElement("button"); b.type = "button"; b.className = "noor-chip"; b.textContent = c;
       b.addEventListener("click", function () { send(c); }); chips.appendChild(b);
     });
@@ -122,7 +122,7 @@
     panel.hidden = !panel.hidden;
     if (!panel.hidden && !msgs.children.length) {
       var path = (location.pathname || "/").toLowerCase();
-      var greet = "Assalamu alaikum. I am Noor from Zero Salary AI. Ask me anything, or tap Book free audit.", gkey = "greeting";
+      var greet = "Assalamu alaikum. I am Noor from Zero Salary AI. Customer messages at night and reply waits till morning? Tell me your business, I will show simple help.", gkey = "greeting";
       if (/pricing|price|cost/.test(path)) { greet = "Assalamu alaikum, I am Noor. Pricing depends on your workflow, so we start with a free audit and then explain the cost clearly. Shall I book yours?"; gkey = "greet-pricing"; }
       else if (/whatsapp/.test(path)) { greet = "Assalamu alaikum, I am Noor. This is exactly what a WhatsApp AI agent feels like — fast replies, day and night. Want one for your business?"; gkey = "greet-whatsapp"; }
       else if (/real-estate|property/.test(path)) { greet = "Assalamu alaikum, I am Noor. For real estate, I help agents reply to buyers and tenants in seconds, even at night. Ask me how, or tap Book free audit."; gkey = "ind-real-estate"; }
